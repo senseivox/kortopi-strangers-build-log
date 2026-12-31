@@ -1,36 +1,59 @@
-#!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
-"""Write the final run-by-nobody text to /output/entry.txt.
+"""Runner entri bounty Strangers Build Log.
 
-The entry text lives in entry.txt beside this file, copied word for
-word from the mechanism's final day-3 return. It is validated as
-UTF-8, 1 to 1000 characters, and not only whitespace before writing.
-OUTPUT_DIR redirects the output folder for local testing; in the
-make.fun sandbox it is unset, so the output is /output/entry.txt.
+Tidak ada jaringan dan tidak ada kredensial di sini. Runner hanya
+memvalidasi entry.txt lokal: dekode UTF-8 secara ketat, tolak teks
+kosong atau yang seluruhnya whitespace, tolak teks lebih dari
+seribu karakter, kemudian salin isinya apa adanya ke
+/output/entry.txt. OUTPUT_DIR tersedia khusus untuk pengujian.
 """
+
 import os
+import sys
+from pathlib import Path
 
 MAX_CHARS = 1000
 
 
+def load_entry(path):
+    data = path.read_bytes()
+    return data.decode("utf-8", errors="strict")
+
+
+def check_entry(text):
+    if len(text) == 0:
+        raise ValueError("entry kosong")
+    if len(text) > MAX_CHARS:
+        raise ValueError(f"entry {len(text)} karakter, maksimum {MAX_CHARS}")
+    if text.isspace():
+        raise ValueError("entry hanya whitespace")
+
+
 def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "entry.txt"), "rb") as f:
-        raw = f.read()
-    text = raw.decode("utf-8")
-    if not 1 <= len(text) <= MAX_CHARS:
-        raise SystemExit(f"entry must be 1-{MAX_CHARS} characters, got {len(text)}")
-    if not text.strip():
-        raise SystemExit("entry is only whitespace")
-    out_dir = os.environ.get("OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    tmp = os.path.join(out_dir, "entry.txt.tmp")
-    with open(tmp, "wb") as f:
-        f.write(raw)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, os.path.join(out_dir, "entry.txt"))
+    source = Path(__file__).resolve().parent / "entry.txt"
+    try:
+        text = load_entry(source)
+        check_entry(text)
+    except FileNotFoundError:
+        print("Strangers Build Log: entry.txt hilang", file=sys.stderr)
+        return 1
+    except UnicodeDecodeError as exc:
+        print(f"Strangers Build Log: UTF-8 tidak sah: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"Strangers Build Log: {exc}", file=sys.stderr)
+        return 1
+
+    out_dir = Path(os.environ.get("OUTPUT_DIR", "/output"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / "entry.txt"
+    # Atomik lewat berkas antara di folder yang sama, sehingga
+    # pembaca output hanya melihat versi lama atau versi utuh.
+    partial = out_dir / ".entry.partial"
+    partial.write_bytes(text.encode("utf-8"))
+    os.chmod(partial, 0o644)
+    partial.replace(out_file)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
